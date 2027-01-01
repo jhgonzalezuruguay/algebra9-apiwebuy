@@ -29,7 +29,7 @@
       padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: .9rem;
     }
     .units button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     .tabs button {
       border: none; background: #e2e8f0; color: var(--ink);
       padding: 9px 16px; border-radius: 10px; cursor: pointer; font-weight: 700;
@@ -53,6 +53,9 @@
     .ok { color: var(--accent); }
     .bad { color: var(--err); }
     .meta { color: var(--muted); font-size: .9rem; margin-bottom: 6px; font-weight: 700; }
+    .summary-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-top: 12px; }
+    .q-log { margin: 12px 0 0; padding-left: 18px; }
+    .q-log li { margin-bottom: 6px; }
     @media print { .units, .tabs, .row, .secondary, .hint { display: none; } body { background: #fff; } }
   </style>
 </head>
@@ -61,11 +64,12 @@
     <header>
       <div>
         <h1 style="margin:0;">Algebra 9 Studio</h1>
-        <small style="color:var(--muted);">9th Grade Algebra 1 · Interactive Lessons &amp; Practice</small>
+        <small style="color:var(--muted);">9th Grade Algebra 1 · Interactive Lessons, Practice &amp; Quizzes</small>
       </div>
       <div class="stats">
         <span class="pill">Mastery: <span id="mastery">0</span></span>
         <span class="pill">Streak: <span id="streak">0</span></span>
+        <span class="pill">Last Quiz: <span id="lastQuiz">—</span></span>
       </div>
     </header>
 
@@ -74,6 +78,7 @@
     <div class="tabs">
       <button id="tabLearn" class="active">Learn (Worked Example)</button>
       <button id="tabPractice">Practice (3 Attempts)</button>
+      <button id="tabQuiz">Unit Quiz (5 Qs)</button>
       <button onclick="window.print()">Print Worksheet</button>
     </div>
 
@@ -92,10 +97,37 @@
       <div class="hint" id="pHint"></div>
       <div class="feedback" id="pFeedback"></div>
     </section>
+
+    <section class="card" id="quizView" style="display:none;">
+      <div id="quizActive">
+        <div class="meta" id="qMeta"></div>
+        <h2 id="qPrompt" style="margin:6px 0 12px;"></h2>
+        <div class="row">
+          <input type="text" id="qInput" placeholder="Your answer" autocomplete="off" />
+          <button class="primary" id="qSubmitBtn">Submit &amp; Continue</button>
+          <button class="secondary" id="qRestartBtn">Restart Quiz</button>
+        </div>
+        <div class="feedback" id="qFeedback"></div>
+      </div>
+
+      <div id="quizSummary" style="display:none;">
+        <div class="meta" id="qSumMeta"></div>
+        <h2 id="qScoreTitle" style="margin:4px 0 8px;"></h2>
+        <div class="summary-box">
+          <div id="qScoreDetail" style="font-weight:700;"></div>
+          <ol class="q-log" id="qLog"></ol>
+        </div>
+        <div class="row" style="margin-top:14px;">
+          <button class="primary" id="qRetakeBtn">Retake Quiz</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
     const STORAGE_KEY = "algebra9_apiwebuy_v1";
+    const QUIZ_LENGTH = 5;
+
     const UNITS = [
       {
         id: 1,
@@ -159,9 +191,14 @@
       }
     ];
 
-    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"unit":1,"mastery":0,"streak":0}');
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"unit":1,"mastery":0,"streak":0,"lastQuiz":null}');
     let problem = null;
     let attempts = 0;
+
+    let quizItems = [];
+    let quizIndex = 0;
+    let quizScore = 0;
+    let quizHistory = [];
 
     const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
 
@@ -172,6 +209,9 @@
     function renderStats() {
       document.getElementById("mastery").textContent = state.mastery;
       document.getElementById("streak").textContent = state.streak;
+      document.getElementById("lastQuiz").textContent = state.lastQuiz
+        ? `U${state.lastQuiz.unit}: ${state.lastQuiz.score}/${state.lastQuiz.total}`
+        : "—";
     }
 
     function svgLine(m, b) {
@@ -210,6 +250,7 @@
           renderUnits();
           renderLearn();
           newProblem();
+          startQuiz();
         };
         bar.appendChild(btn);
       });
@@ -251,7 +292,7 @@
         const x = rand(1, 6), sum = x + rand(2, 8);
         return {
           topic: "System Intersection",
-          prompt: `If y = x + 2 and y = ${sum} - x, what is x? (Round to nearest whole if needed)`,
+          prompt: `If y = x + 2 and y = ${sum} - x, what is x?`,
           ans: (sum - 2) / 2,
           hint: `Set x + 2 = ${sum} - x and combine x terms.`,
           svg: `<div style="font-weight:700;">y₁ = x + 2 &nbsp;|&nbsp; y₂ = ${sum} - x</div>`
@@ -333,28 +374,116 @@
       }
     }
 
-    document.getElementById("tabLearn").onclick = () => {
-      document.getElementById("tabLearn").classList.add("active");
-      document.getElementById("tabPractice").classList.remove("active");
-      document.getElementById("learnView").style.display = "block";
-      document.getElementById("practiceView").style.display = "none";
-    };
-    document.getElementById("tabPractice").onclick = () => {
-      document.getElementById("tabPractice").classList.add("active");
-      document.getElementById("tabLearn").classList.remove("active");
-      document.getElementById("practiceView").style.display = "block";
-      document.getElementById("learnView").style.display = "none";
-      document.getElementById("pInput").focus();
-    };
+    function startQuiz() {
+      quizItems = Array.from({ length: QUIZ_LENGTH }, () => buildProblem(state.unit));
+      quizIndex = 0;
+      quizScore = 0;
+      quizHistory = [];
+      document.getElementById("quizSummary").style.display = "none";
+      document.getElementById("quizActive").style.display = "block";
+      renderQuizQuestion();
+    }
+
+    function renderQuizQuestion() {
+      const item = quizItems[quizIndex];
+      document.getElementById("qMeta").textContent = `Unit ${state.unit} Quiz · Question ${quizIndex + 1} of ${QUIZ_LENGTH}`;
+      document.getElementById("qPrompt").textContent = item.prompt;
+      document.getElementById("qInput").value = "";
+      document.getElementById("qFeedback").textContent = "";
+      document.getElementById("qInput").focus();
+    }
+
+    function submitQuizAnswer() {
+      const raw = document.getElementById("qInput").value.trim().replace(",", ".");
+      const val = Number(raw);
+      const fb = document.getElementById("qFeedback");
+      if (raw === "" || Number.isNaN(val)) {
+        fb.className = "feedback bad";
+        fb.textContent = "Enter a number to record this question.";
+        return;
+      }
+
+      const item = quizItems[quizIndex];
+      const correct = Math.abs(val - item.ans) < 0.01;
+      if (correct) {
+        quizScore += 1;
+        state.mastery += 1;
+        state.streak += 1;
+      } else {
+        state.streak = 0;
+      }
+
+      quizHistory.push({
+        prompt: item.prompt,
+        userAnswer: val,
+        correctAnswer: item.ans,
+        correct
+      });
+
+      quizIndex += 1;
+      if (quizIndex < QUIZ_LENGTH) {
+        save();
+        renderStats();
+        renderQuizQuestion();
+      } else {
+        finishQuiz();
+      }
+    }
+
+    function finishQuiz() {
+      const pct = Math.round((quizScore / QUIZ_LENGTH) * 100);
+      state.lastQuiz = { unit: state.unit, score: quizScore, total: QUIZ_LENGTH, pct };
+      save();
+      renderStats();
+
+      document.getElementById("quizActive").style.display = "none";
+      document.getElementById("quizSummary").style.display = "block";
+      document.getElementById("qSumMeta").textContent = `Unit ${state.unit} · Final Quiz Score`;
+      document.getElementById("qScoreTitle").textContent = `Score: ${quizScore} / ${QUIZ_LENGTH} (${pct}%)`;
+      document.getElementById("qScoreDetail").textContent =
+        pct >= 80 ? "Strong mastery! Ready for the next unit." : "Good checkpoint. Review the worked example or retake the quiz.";
+
+      const log = document.getElementById("qLog");
+      log.innerHTML = quizHistory.map(h => `
+        <li>
+          <strong>${h.correct ? "✓" : "✕"}</strong> ${h.prompt} —
+          Your answer: <strong>${h.userAnswer}</strong>
+          ${h.correct ? "" : `(Expected: <strong>${h.correctAnswer}</strong>)`}
+        </li>
+      `).join("");
+    }
+
+    function setTab(name) {
+      document.getElementById("tabLearn").classList.toggle("active", name === "learn");
+      document.getElementById("tabPractice").classList.toggle("active", name === "practice");
+      document.getElementById("tabQuiz").classList.toggle("active", name === "quiz");
+      document.getElementById("learnView").style.display = name === "learn" ? "block" : "none";
+      document.getElementById("practiceView").style.display = name === "practice" ? "block" : "none";
+      document.getElementById("quizView").style.display = name === "quiz" ? "block" : "none";
+      if (name === "practice") document.getElementById("pInput").focus();
+      if (name === "quiz" && quizItems.length === 0) startQuiz();
+      if (name === "quiz" && document.getElementById("quizActive").style.display === "block") document.getElementById("qInput").focus();
+    }
+
+    document.getElementById("tabLearn").onclick = () => setTab("learn");
+    document.getElementById("tabPractice").onclick = () => setTab("practice");
+    document.getElementById("tabQuiz").onclick = () => setTab("quiz");
+
     document.getElementById("checkBtn").onclick = checkAnswer;
     document.getElementById("pInput").addEventListener("keydown", e => { if (e.key === "Enter") checkAnswer(); });
     document.getElementById("hintBtn").onclick = () => { document.getElementById("pHint").style.display = "block"; };
     document.getElementById("nextBtn").onclick = newProblem;
 
+    document.getElementById("qSubmitBtn").onclick = submitQuizAnswer;
+    document.getElementById("qInput").addEventListener("keydown", e => { if (e.key === "Enter") submitQuizAnswer(); });
+    document.getElementById("qRestartBtn").onclick = startQuiz;
+    document.getElementById("qRetakeBtn").onclick = startQuiz;
+
     renderStats();
     renderUnits();
     renderLearn();
     newProblem();
+    startQuiz();
   </script>
 </body>
 </html>
