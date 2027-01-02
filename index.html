@@ -109,7 +109,7 @@
       <h2 id="pPrompt" style="margin:6px 0 12px;"></h2>
       <div class="visual" id="pVisual"></div>
       <div class="row">
-        <input type="text" id="pInput" placeholder="Enter value (e.g. 7 or 2.5)" autocomplete="off" />
+        <input type="text" id="pInput" placeholder="Enter value (e.g. -2 or 2.5)" autocomplete="off" />
         <button class="primary" id="checkBtn">Check Answer</button>
         <button class="secondary" id="hintBtn">Teacher Hint</button>
         <button class="secondary" id="nextBtn">Next Problem</button>
@@ -171,19 +171,19 @@
         id: 2,
         title: "2. Graphing Lines",
         teacher: "Mr. Brooks",
-        greeting: "Every straight line tells a story: where it starts (b) and how fast it climbs or drops (m).",
-        why: "Models constant rates like hourly pay, speed, or tank refill rates.",
-        vocab: "Slope (rise/run), y-intercept, slope-intercept form (y = mx + b).",
-        rule: "Start at (0, b) on the vertical axis, then move rise up/down and run right.",
-        example: "Graph y = 2x + 1",
+        greeting: "Look right in front of x: keep the minus sign if the slope is negative (like y = -2x + 3).",
+        why: "Models constant rates—both growth (positive slope) and decline (negative slope).",
+        vocab: "Coefficient of x, slope (m = rise/run), y-intercept (b), slope-intercept form (y = mx + b).",
+        rule: "In y = mx + b, the sign and number directly in front of x is the slope (m), and the standalone term with its sign is the y-intercept (b). If you see x alone, m = 1; if -x, m = -1.",
+        example: "Graph y = -2x + 3 (here, m = -2 and b = 3)",
         steps: [
-          "Plot the y-intercept at (0, 1).",
-          "Use slope m = 2 (2/1): go up 2, right 1 to (1, 3).",
-          "Connect the points with a straight line."
+          "Read the coefficient in front of x with its sign: m = -2 (goes down 2 units for every 1 unit right).",
+          "Read the standalone y-intercept: b = 3, so plot (0, 3).",
+          "From (0, 3), move down 2 and right 1 to (1, 1), then draw the line."
         ],
-        mistake: "Swapping rise and run (going right before up) or using the wrong sign for b.",
-        checkQ: "What does a negative slope mean on a graph?",
-        checkA: "As x increases from left to right, the line goes downward."
+        mistake: "Dropping the negative sign on m, swapping rise and run, or mixing up slope (m) with y-intercept (b).",
+        checkQ: "In y = -3x - 4, what are m and b?",
+        checkA: "Slope m = -3 (in front of x) and y-intercept b = -4."
       },
       {
         id: 3,
@@ -296,16 +296,25 @@
         </svg>`;
     }
 
+    function formatLineEquation(m, b) {
+      const mPart = m === 1 ? "x" : m === -1 ? "-x" : `${m}x`;
+      if (b === 0) return `y = ${mPart}`;
+      return `y = ${mPart} ${b > 0 ? "+ " + b : "- " + Math.abs(b)}`;
+    }
+
     function svgLine(m, b) {
-      const w = 260, h = 150, cx = w / 2, cy = h / 2, s = 18;
+      const w = 290, h = 175, cx = w / 2, cy = h / 2 + 10, s = 15;
       const x1 = -6, x2 = 6;
       const px1 = cx + x1 * s, py1 = cy - (m * x1 + b) * s;
       const px2 = cx + x2 * s, py2 = cy - (m * x2 + b) * s;
+      const dirLabel = m < 0 ? "downhill (negative)" : "uphill (positive)";
       return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
         <line x1="0" y1="${cy}" x2="${w}" y2="${cy}" stroke="#94a3b8" stroke-width="1.5"/>
         <line x1="${cx}" y1="0" x2="${cx}" y2="${h}" stroke="#94a3b8" stroke-width="1.5"/>
-        <line x1="${px1}" y1="${py1}" x2="${px2}" y2="${py2}" stroke="#0f766e" stroke-width="3"/>
-        <circle cx="${cx}" cy="${cy - b * s}" r="4" fill="#b45309"/>
+        <line x1="${px1}" y1="${py1}" x2="${px2}" y2="${py2}" stroke="${m < 0 ? "#b45309" : "#0f766e"}" stroke-width="3"/>
+        <circle cx="${cx}" cy="${cy - b * s}" r="4.5" fill="#0f172a"/>
+        <text x="10" y="18" font-size="12" font-weight="700" fill="#0f172a">slope m = ${m} (${dirLabel})</text>
+        <text x="10" y="34" font-size="12" font-weight="700" fill="#475569">y-intercept b = ${b}</text>
       </svg>`;
     }
 
@@ -397,8 +406,26 @@
         return { topic: "Solve for x", prompt: `Solve for x: ${a}x + ${b} = ${a * x + b}`, ans: x, hint: `Subtract ${b} from ${a * x + b}, then divide by ${a}.`, svg: `<div style="font-size:1.2rem;font-weight:700;">[ ${a}x + ${b} ] = [ ${a * x + b} ]</div>` };
       }
       if (uId === 2) {
-        const m = rand(1, 3), b = rand(-2, 2);
-        return { topic: "Slope-Intercept Form", prompt: `For y = ${m}x ${b >= 0 ? "+ " + b : "- " + Math.abs(b)}, what is the slope (m)?`, ans: m, hint: "Look at the coefficient directly in front of x.", svg: svgLine(m, b) };
+        const slopes = [-3, -2, -1, 1, 2, 3];
+        const m = slopes[rand(0, slopes.length - 1)];
+        const b = rand(-3, 3);
+        const eq = formatLineEquation(m, b);
+        if (rand(0, 1) === 0) {
+          return {
+            topic: "Slope (Including Negatives)",
+            prompt: `In ${eq}, what is the slope (m), the coefficient in front of x?`,
+            ans: m,
+            hint: `Keep the sign in front of x in ${eq}: m = ${m}.`,
+            svg: svgLine(m, b)
+          };
+        }
+        return {
+          topic: "Y-Intercept",
+          prompt: `In ${eq}, what is the y-intercept (b)?`,
+          ans: b,
+          hint: `Look at the standalone constant term with its sign in ${eq}: b = ${b}.`,
+          svg: svgLine(m, b)
+        };
       }
       if (uId === 3) {
         const x = rand(1, 6), sum = x + rand(2, 8);
